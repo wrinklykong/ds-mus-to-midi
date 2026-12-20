@@ -5,11 +5,10 @@ import string
 import json
 import glob
 from pathlib import Path
+from argparse import ArgumentParser
 
 from midiutil.MidiFile import MIDIFile
 
-ALLOWED_FILENAME_LETTERS = string.ascii_letters + string.digits + '.'
-TEST_FILE = "data/music/credits.mus"
 TITLE_HEADER = 20  # bytes reserved for the header, if it exists
 HEADER_BYTES = 0x568
 # HEADER CONTENTS:
@@ -128,6 +127,7 @@ def get_sample_data(vfile):
         sample_name, idk_yet, sample_size, sample_iden, sample_loop_start, sample_loop_end, _ = SAMPLE_STRUCT.unpack(sample_struct)
         sample_name_decoded = sample_name.decode('utf8')
         if '.pcm' not in sample_name_decoded:
+            
             continue
         # First 24 bytes are the the sample name, which is loaded in from /music/%s
         sample_name = remove_trailing_zeros_from_str(sample_name_decoded)
@@ -277,8 +277,14 @@ def process_mus_file(filename):
     return len_tracks, num_samples, order, num_channels, nseqs
 
 def main():
+    parser = ArgumentParser()
+    parser.add_argument("file", help="Path to .mus file to run against")
+    args = parser.parse_args()
+    
+    if not Path(args.file).exists():
+        raise Exception(f"Path to file \"{args.file}\" does not exist") 
     data = {}
-    for mfile in glob.glob("data/music/credits.mus"):
+    for mfile in glob.glob(args.file):
         filename = Path(mfile).name
         print(f"[+]  Processing {filename}")
         tracklen, nsample, seqs, nchannels, nseqs = process_mus_file(mfile)
