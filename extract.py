@@ -6,6 +6,7 @@ from pathlib import Path
 from argparse import ArgumentParser
 
 from midiutil.MidiFile import MIDIFile
+from sf2utils.sf2parse import Sf2File
 
 from classes import NoteInfo, Sample, VirtualFile, log_helper
 
@@ -20,6 +21,17 @@ SAMPLE_STRUCT_SIZE = 0x2c
 # 0..127 L..R
 # Panning is fixed for the first 12 channels (music channels)
 PANNING = [ 0, 127, 127, 0, 0, 127, 127, 0, 0, 127, 127, 0, 0, 127, 127, 0 ]
+
+def get_sf2_sample_details(sf2_path):
+    with open(sf2_path, "rb") as f:
+        sf2 = Sf2File(f)
+    # Get all of the sample information and map them to a number
+    sf2_samples = {}
+    for i, sample in enumerate(sf2.samples):
+        modified = sample.name + ".pcm"
+        sf2_samples.update({modified: i})
+    print(sf2_samples)
+    return sf2_samples
 
 
 def get_sample_data(section_bytes, debug):
@@ -86,7 +98,14 @@ def test_me(seq_info):
                 print(f"[!]  Seq @: {i}.{c_num+1}; contains multiple samples: {unique_samples}")
 
 
-def generate_midi_tracks(seq_info, order, output_filename):
+def generate_midi_tracks(seq_info, order, output_filename, samples, sf2_sample_map):
+
+    def translate_sample_num_to_sf2(sample_num):
+        res = sf2_sample_map.get(samples[sample_num-1].sname)
+        if res is None:
+            log_helper(f"Failed to find sample in SF2 for sample name: {samples[sample_num-1].sname}", level="ERROR")
+        return res
+
     # Create a new MIDI file for it ! yayy...
     num_channels = len(seq_info[0])
     mf = MIDIFile(num_channels)
@@ -96,7 +115,6 @@ def generate_midi_tracks(seq_info, order, output_filename):
     # TODO: Make separate channels for these weird MIDI channels that change samples... really annoying
     for i in range(num_channels):
         mf.addTrackName(i, time, f"MIDI_Ch_{i}")
-        mf.addProgramChange(0, 0, 0, i)
         mf.addControllerEvent(i, 0, 0, 10, PANNING[i])
     for cur_time, i in enumerate(order):
         for c_num, channel in enumerate(seq_info[i]):
@@ -118,9 +136,10 @@ def generate_midi_tracks(seq_info, order, output_filename):
                 duration = (d_iter+1)/4
                 # Look forward until either a new note is played or a retrigger is found OR the end of the sequence (64)
                 time = cur_time*16 + (n_index/4)  # when the note strikes... split into quarters
-                mf.addNote(c_num, c_num, pitch, time, duration, note.volume)
+                mf.addProgramChange(c_num, c_num, time, translate_sample_num_to_sf2(note.sample_num))
+                mf.addNote(c_num, c_num, pitch, time, duration, 127)
         time += 16
-    with open(f"{output_filename}_{c_num}.midi", "wb") as f:
+    with open(f"{output_filename}.midi", "wb") as f:
         mf.writeFile(f)
 
 
@@ -173,12 +192,17 @@ def split_mus_file(filename):
 def main():
     parser = ArgumentParser()
     parser.add_argument("file", help="Path to .mus file to run against")
-    parser.add_argument("-c", "--command", choices=["display", "convert"], default='display')
+    parser.add_argument("sf2_path", help="Path to soundfont file to base it against")
+    parser.add_argument("-c", "--command", choices=["display", "convert", "sf2"], default='display')
     parser.add_argument("-d", "--debug", help="Enables debug logs", default=False, action='store_true')
     args = parser.parse_args()
 
-    if not Path(args.file).exists():
-        raise Exception(f"Path to file \"{args.file}\" does not exist")
+    for f in (args.file, args.sf2_path):
+        if not Path(f).exists():
+            raise Exception(f"Path to file \"{f}\" does not exist")
+
+    # Before anything, ingest the SF2 file and get the samples hmmm ?
+    sf2_sample_map = get_sf2_sample_details(args.sf2_path)
 
     data = {}
     filename = Path(args.file).name
@@ -203,6 +227,8 @@ def main():
         "NumSeqs": nseqs,
         "Seqs": ', '.join(str(o) for o in order)
     }})
+    for sample in samples:
+        print(sample)
     if args.command == 'display':
         log_helper(f"Track results for: {filename}")
         print(json.dumps(data, indent=4))
@@ -211,7 +237,9 @@ def main():
             log_helper(f"Sequence #{pos}")
             display_seq_info(seq)
     elif args.command == 'convert':
-        generate_midi_tracks(notes, order, output_filename)
-        log_helper(f"Generated MIDI output to: {output_filename}")
+        generate_midi_tracks(notes, order, output_filename, samples, sf2_sample_map)
+        log_helper(f"Generated MIDI output to: {output_filename}.midi")
+    elif args.command == 'sf2':
+        get_sf2_sample_details(args.sf2_path)
 
 main()

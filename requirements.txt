@@ -1,2 +1,3 @@
 midiutil
-
+sf2utils
+audioop-lts
