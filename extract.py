@@ -30,7 +30,6 @@ def get_sf2_sample_details(sf2_path):
     for i, sample in enumerate(sf2.samples):
         modified = sample.name + ".pcm"
         sf2_samples.update({modified: i})
-    print(sf2_samples)
     return sf2_samples
 
 
@@ -98,9 +97,12 @@ def test_me(seq_info):
                 print(f"[!]  Seq @: {i}.{c_num+1}; contains multiple samples: {unique_samples}")
 
 
-def generate_midi_tracks(seq_info, order, output_filename, samples, sf2_sample_map):
+def generate_midi_tracks(seq_info, order, output_filename, output_folder, samples, sf2_sample_map):
 
     def translate_sample_num_to_sf2(sample_num):
+        if samples[sample_num-1] == None:
+            log_helper(f"No sample referenced at pos {sample_num-1}", level="ERROR")
+            return ''
         res = sf2_sample_map.get(samples[sample_num-1].sname)
         if res is None:
             log_helper(f"Failed to find sample in SF2 for sample name: {samples[sample_num-1].sname}", level="ERROR")
@@ -139,7 +141,8 @@ def generate_midi_tracks(seq_info, order, output_filename, samples, sf2_sample_m
                 mf.addProgramChange(c_num, c_num, time, translate_sample_num_to_sf2(note.sample_num))
                 mf.addNote(c_num, c_num, pitch, time, duration, 127)
         time += 16
-    with open(f"{output_filename}.midi", "wb") as f:
+    output = Path(output_folder) / f"{output_filename}.midi"
+    with open(output, "wb") as f:
         mf.writeFile(f)
 
 
@@ -193,6 +196,7 @@ def main():
     parser = ArgumentParser()
     parser.add_argument("file", help="Path to .mus file to run against")
     parser.add_argument("sf2_path", help="Path to soundfont file to base it against")
+    parser.add_argument("--output-folder", help="Folder to output MIDI file to", default="./")
     parser.add_argument("-c", "--command", choices=["display", "convert", "sf2"], default='display')
     parser.add_argument("-d", "--debug", help="Enables debug logs", default=False, action='store_true')
     args = parser.parse_args()
@@ -227,8 +231,6 @@ def main():
         "NumSeqs": nseqs,
         "Seqs": ', '.join(str(o) for o in order)
     }})
-    for sample in samples:
-        print(sample)
     if args.command == 'display':
         log_helper(f"Track results for: {filename}")
         print(json.dumps(data, indent=4))
@@ -237,7 +239,7 @@ def main():
             log_helper(f"Sequence #{pos}")
             display_seq_info(seq)
     elif args.command == 'convert':
-        generate_midi_tracks(notes, order, output_filename, samples, sf2_sample_map)
+        generate_midi_tracks(notes, order, output_filename, args.output_folder, samples, sf2_sample_map)
         log_helper(f"Generated MIDI output to: {output_filename}.midi")
     elif args.command == 'sf2':
         get_sf2_sample_details(args.sf2_path)

@@ -8,15 +8,16 @@ import xml.etree.ElementTree as ET
 
 
 SAMPLE_RATE = 32000
-TMP_PATH = "output"
+TMP_PATH = "converted_samples"
 
 
 parser = argparse.ArgumentParser(
-    "soundfontify.py",
-    description="Glorified bash script to create soundfont from bulk pcm files"
+    "gen_xml.py",
+    description="Generate an XML file to generate a SF2 file with"
 )
 parser.add_argument("folder_path", help="Path to folder containing all the pcm files")
-parser.add_argument("output_name", help="Name of resulting sf2 file")
+parser.add_argument("output_name", help="Name of resulting XML file")
+parser.add_argument("converted_path", help="Path for converted files", default=TMP_PATH)
 parser.add_argument("--skip", action="store_true", default=False)
 args = parser.parse_args()
 
@@ -24,34 +25,39 @@ if not Path(args.folder_path).exists() or not Path(args.folder_path).is_dir():
     print(f"Path at \"{args.folder_path}\" does not exist or is not a folder, sorry")
     exit
 
-if Path(TMP_PATH).exists():
-    if not Path(TMP_PATH).is_dir():
+if Path(args.converted_path).exists():
+    if not Path(args.converted_path).is_dir():
         print("Output path is a file, bailing")
         exit
     if not args.skip:
-        subprocess.run(f"rm {TMP_PATH}/*", shell=True)
+        subprocess.run(f"rm {args.converted_path}/*", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=True)
 else:
     # Yes I know I can use OS, whatever
-    subprocess.run(f"mkdir {TMP_PATH}", shell=True)
+    subprocess.run(f"mkdir {args.converted_path}", shell=True)
 
+print(f"[+]  Generating middle-sf2 XML file with pcm files located in \"{args.folder_path}\"")
 # Step 1: Create wav files for all of the pcm files
 failed = 0
 total = 0
 files = []
 for file in glob(args.folder_path + "/*.pcm"):
     total += 1
-    # For some reason, needs a root note. Assume C3?
     output = Path(file).stem + ".wav"
     files.append(output)
     if not args.skip:
         a = subprocess.run(
-            f"ffmpeg -f s16le -ar {SAMPLE_RATE} -ac 1 -i \"{file}\" \"{TMP_PATH}/{output}\"",
+            f"ffmpeg -f s16le -ar {SAMPLE_RATE} -ac 1 -i \"{file}\" \"{args.converted_path}/{output}\"",
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, 
             shell=True
         )
         if a.returncode > 0:
             failed += 1
-print(f"Converted: {total-failed}/{total} files")
+if not args.skip:
+    print(f"[+]  Converted: {total-failed}/{total} files")
+    if failed > 0:
+        print(f"[-]  Failed to convert {failed} files, bruh moment")
+else:
+    print(f"[+]  Skipping file conversion, assuming they are present in path \"{args.output_name}\"")
 
 # Step 2: Create a xml file
 preroot = ET.Element("sf:pysf")
@@ -120,16 +126,15 @@ for i, file in enumerate(files):
     zid.text = str(i+1)
 
 
+output_path = args.output_name+".xml"
 ET.indent(preroot, space="  ", level=0)
 tree = ET.ElementTree(preroot)
-tree.write(args.output_name+".xml", encoding="utf-8", xml_declaration=True)
+tree.write(output_path, encoding="utf-8", xml_declaration=True)
+print(f"[+]  XML output to {output_path}")
 
 # Bro this is so annoying
 
-# Step 3: Convert to sf2 hehe
-# subprocess.run(f"polyphone -1 -i {sfz_path} -o {args.output_name}", shell=True)
+# Step 3: Convert to sf2 using old ass library
 
 # Step 4: Render it
 #  fluidsynth -ni gm.sf2 poker.midi -F output.wav -r 44100 && ffmpeg -i output.wav -b:a 192k output.mp3
-
-# Step 5: Pwn
